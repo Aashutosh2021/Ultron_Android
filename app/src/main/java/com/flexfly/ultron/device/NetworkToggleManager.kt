@@ -89,6 +89,73 @@ object NetworkToggleManager {
         }
     }
 
+    // ── State readers (best-effort) ────────────────────────────────────────
+    // The toggle methods below only ever FLIP a switch (modern Android forbids
+    // programmatic radio control), so callers that express an ABSOLUTE intent
+    // ("wifi on" / "wifi off") use these readers to skip needless toggles.
+
+    /** Best-effort WiFi state read. May be false on locked-down OEM builds. */
+    fun isWifiEnabled(context: Context): Boolean = try {
+        @Suppress("DEPRECATION")
+        (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager)
+            ?.isWifiEnabled ?: false
+    } catch (e: Exception) {
+        false
+    }
+
+    /** Best-effort Bluetooth state read. */
+    fun isBluetoothEnabled(context: Context): Boolean = try {
+        val manager = context.applicationContext.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+        manager?.adapter?.isEnabled ?: false
+    } catch (e: Exception) {
+        false
+    }
+
+    /** Best-effort airplane mode read. */
+    fun isAirplaneModeOn(context: Context): Boolean = try {
+        android.provider.Settings.Global.getInt(
+            context.contentResolver,
+            android.provider.Settings.Global.AIRPLANE_MODE_ON,
+            0,
+        ) == 1
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * Ensures WiFi ends up in the requested state. Skips the settings-panel
+     * automation entirely when the radio is already correct (previously
+     * "wifi on" could turn a live connection OFF).
+     */
+    fun setWifi(context: Context, enable: Boolean, onResult: ((Boolean) -> Unit)? = null) {
+        if (isWifiEnabled(context) == enable) {
+            Log.d(TAG, "✅ WiFi already ${if (enable) "ON" else "OFF"} — no toggle needed")
+            onResult?.invoke(true)
+            return
+        }
+        toggleWifi(context, onResult)
+    }
+
+    /** Ensures Bluetooth ends up in the requested state (toggle when needed). */
+    fun setBluetooth(context: Context, enable: Boolean, onResult: ((Boolean) -> Unit)? = null) {
+        if (isBluetoothEnabled(context) == enable) {
+            Log.d(TAG, "✅ Bluetooth already ${if (enable) "ON" else "OFF"} — no toggle needed")
+            onResult?.invoke(true)
+            return
+        }
+        toggleBluetooth(context, onResult)
+    }
+
+    /** Ensures airplane mode ends up in the requested state (toggle when needed). */
+    fun setAirplaneMode(context: Context, enable: Boolean, onResult: ((Boolean) -> Unit)? = null) {
+        if (isAirplaneModeOn(context) == enable) {
+            Log.d(TAG, "✅ Airplane mode already ${if (enable) "ON" else "OFF"} — no toggle needed")
+            onResult?.invoke(true)
+            return
+        }
+        toggleAirplaneMode(context, onResult)
+    }
+
     private fun openMobileDataAndToggle(context: Context, onResult: ((Boolean) -> Unit)?) {
         val service = UltronAccessibilityService.getInstance()
         if (service == null) {

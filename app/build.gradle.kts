@@ -31,10 +31,6 @@ android {
         // ── Externalized secrets (recovered from decompiled source) ────
         buildConfigField("String", "OPENWEATHER_DEFAULT_KEY",
             "\"${secret("OPENWEATHER_DEFAULT_KEY", "")}\"")
-
-        // ── Externalized secrets (recovered from decompiled source) ────
-        buildConfigField("String", "OPENWEATHER_DEFAULT_KEY",
-            "\"${secret("OPENWEATHER_DEFAULT_KEY", "")}\"")
     }
 
     buildTypes {
@@ -118,8 +114,12 @@ dependencies {
     // ── Google Play services (location) ───────────────────────────
     implementation(libs.play.services.location)
 
-    // ── ONNX Runtime for Silero VAD ───────────────────────────────
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
+    // ── ONNX Runtime for Silero VAD / openWakeWord / ECAPA ──────────
+    // 1.20.0 minimum: the custom-trained wake-word models (ultron_bundled.onnx,
+    // mark.onnx) were exported with ONNX IR version 10 (onnx >= 1.17 exporters).
+    // 1.18.0 only supports up to IR 9 and throws "Unsupported model IR version: 10"
+    // on wake-classifier session creation.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     // ── SLF4J no-op binding (Vosk/log libs log via SLF4J; no provider → warnings) ──
     implementation("org.slf4j:slf4j-nop:2.0.13")

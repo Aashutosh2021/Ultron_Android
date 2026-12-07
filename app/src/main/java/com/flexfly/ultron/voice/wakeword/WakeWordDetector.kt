@@ -108,6 +108,9 @@ class OpenWakeWordDetector(
             Log.d(TAG, "✅ openWakeWord pipeline (melspectrogram, embedding_model, '$modelName') initialized successfully")
         } catch (e: Exception) {
             Log.e(TAG, "❌ Failed to initialize openWakeWord pipeline for '$modelName'", e)
+            Log.e(TAG, "❌ WAKE WORD DETECTION IS DISABLED — every frame will score 0.0 until this model loads. " +
+                "Most likely cause: ONNX Runtime too old for this model's IR version, or the model/" +
+                "external .data file is missing from assets.")
             if (com.flexfly.ultron.BuildConfig.DEBUG) {
                 fallbackDetector = DslWakeWordDetector()
             } else {
@@ -178,7 +181,7 @@ class OpenWakeWordDetector(
                 wakeResults = wakeSess.run(mapOf(wakeSess.inputNames.first() to wakeTensor))
                 val wakeOutputTensor = wakeResults.get(0) as OnnxTensor
                 confidence = wakeOutputTensor.floatBuffer.get(0)
-                
+
             } catch (e: Exception) {
                 Log.e(TAG, "Error running openWakeWord pipeline: ${e.message}", e)
                 confidence = 0f
@@ -190,6 +193,10 @@ class OpenWakeWordDetector(
                 embResults?.close()
                 wakeResults?.close()
             }
+        }
+
+        if (confidence > 0.03f) {
+            Log.d(TAG, "「Ultron」 live score: ${"%.4f".format(confidence)} (threshold ${config.wakeThreshold})")
         }
 
         return confidence.coerceIn(0.0f, 1.0f)
@@ -233,6 +240,11 @@ class OpenWakeWordDetector(
 
 /**
  * Acoustic feature fallback classifier for openWakeWord when ONNX asset file is not present.
+ *
+ * This Standby stub ALWAYS returns 0.0 — it exists purely so a debug build can boot
+ * without crashing when the wake-word model fails to load. It must never be mistaken
+ * for a working detector: WakeWordManager logs an explicit WAS-DISABLED error when
+ * it is engaged.
  */
 class DslWakeWordDetector : WakeWordDetector {
 

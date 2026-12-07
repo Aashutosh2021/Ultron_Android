@@ -22,7 +22,7 @@ import java.util.Locale
  * RECOVERY NOTE: `performAction(16)` is restored to ACTION_CLICK.
  *
  * Cross-file refs (best-guess imports):
- *  - [WakeWordService] (com.flexfly.ultron.service) — its companion exposes a Compose
+ *  - [WakeWordService] (com.flexfly.ultron.service) ï¿½ its companion exposes a Compose
  *    `MutableState<PointF> ghostPointerCoordinates` used to animate the "ghost" tap.
  *  - [HindiTransliterator] (com.flexfly.ultron.i18n).
  */
@@ -36,9 +36,9 @@ object ScreenReader {
         if (service == null) {
             Log.e(TAG, "? Accessibility service not bound (enabledInSettings=${UltronAccessibilityService.isEnabledInSettings(context)})")
             return if (UltronAccessibilityService.isEnabledInSettings(context))
-                "Boss, accessibility service abhi reconnect ho rahi hai — ek second baad dobara bolo."
+                "Boss, accessibility service abhi reconnect ho rahi hai ï¿½ ek second baad dobara bolo."
             else
-                "Boss, accessibility service on nahi hai — settings mein Ultron ko enable karo."
+                "Boss, accessibility service on nahi hai ï¿½ settings mein Ultron ko enable karo."
         }
         val root = service.rootInActiveWindow
         if (root == null) {
@@ -61,8 +61,8 @@ object ScreenReader {
         Log.d(TAG, "?? Reading $appName screen...")
         val service = UltronAccessibilityService.getInstance()
             ?: return if (UltronAccessibilityService.isEnabledInSettings(context))
-                "Boss, accessibility service abhi reconnect ho rahi hai — ek second baad dobara bolo."
-            else "Boss, accessibility service on nahi hai — settings mein Ultron ko enable karo."
+                "Boss, accessibility service abhi reconnect ho rahi hai ï¿½ ek second baad dobara bolo."
+            else "Boss, accessibility service on nahi hai ï¿½ settings mein Ultron ko enable karo."
         val root = service.rootInActiveWindow ?: return "Boss, screen nahi mil rahi!"
         val pkg = root.packageName?.toString() ?: ""
         if (!pkg.contains(appName, ignoreCase = true)) {
@@ -299,7 +299,7 @@ Important points only.
                 if (node.isClickable) {
                     if (onScreen) {
                         Handler(Looper.getMainLooper()).post {
-                            // RECOVERY NOTE: cross-file — WakeWordService companion Compose state.
+                            // RECOVERY NOTE: cross-file ï¿½ WakeWordService companion Compose state.
                             WakeWordService.ghostPointerCoordinates.value = PointF(centerX.toFloat(), centerY.toFloat())
                         }
                     }
@@ -372,7 +372,9 @@ Important points only.
 
     private fun containsHindiCharacters(text: String): Boolean {
         for (c in text) {
-            if (c in '?'..'?') return true
+            // Devanagari block (U+0900..U+097F) â€” the decompiled binary had this
+            // range mangled to a pair of '?' literals, disabling Hindi matching.
+            if (c in '\u0900'..'\u097F') return true
         }
         return false
     }

@@ -7,9 +7,13 @@ import android.app.Service
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.PointF
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.ToneGenerator
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.content.Context
@@ -108,7 +112,9 @@ class WakeWordService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedSta
     private var wakeWordJustDetected = false
     private var windowManager: WindowManager? = null
     private var cpuWakeLock: PowerManager.WakeLock? = null
+    private var screenWakeLock: PowerManager.WakeLock? = null
     private var micUnmuteJob: Job? = null
+    private var wakeTone: ToneGenerator? = null
 
     private val lifecycleRegistry = LifecycleRegistry(this)
     override val viewModelStore = ViewModelStore()
@@ -263,6 +269,69 @@ class WakeWordService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedSta
         }
     }
 
+    /**
+     * Short confirmation feedback the instant wake is confirmed: a synthesized
+     * two-tone chirp played on the SAME assistant audio route Ultron's voice uses
+     * (USAGE_ASSISTANT). Notification-stream rings proved inaudible from this
+     * background service on the Infinix ROM, but the assistant stream is the
+     * route Boss already hears greetings on — so the chirp rides that guarantee.
+     */
+    private fun playWakeConfirmationSound() {
+        try {
+            val sr = 24000
+            // 880 Hz then 1320 Hz, 90 ms each, soft decay — classic "wake-up" chirp.
+            val segLen = sr / 1000 * 90 // samples per tone
+            val pcm = ShortArray(segLen * 2)
+            var idx = 0
+            for (hz in intArrayOf(880, 1320)) {
+                for (i in 0 until segLen) {
+                    val env = 1.0 - (i.toDouble() / segLen) * (i.toDouble() / segLen) // soft exit
+                    val sample = (kotlin.math.sin(2.0 * kotlin.math.PI * hz * i / sr) * env * Short.MAX_VALUE * 0.65).toInt()
+                    pcm[idx++] = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                }
+            }
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(sr)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(pcm.size * 2)
+                .build()
+            track.write(pcm, 0, pcm.size)
+            track.play()
+            wakeTone = null // ToneGenerator fallback unused; chirp is our sound.
+            Log.d(TAG, "🔔 Wake chirp played (assistant stream)")
+            mainScope.launch {
+                delay(350L)
+                try {
+                    track.release()
+                } catch (e: Exception) {
+                    Log.w(TAG, "chirp release: ${e.message}")
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Wake chirp failed: ${e.message} — falling back to beep")
+            try {
+                wakeTone?.release()
+                wakeTone = ToneGenerator(AudioManager.STREAM_MUSIC, 90).apply {
+                    startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+                }
+            } catch (e2: Exception) {
+                Log.e(TAG, "Wake confirmation sound failed: ${e2.message}")
+            }
+        }
+    }
+
     private fun acquireWakeLocks() {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -318,6 +387,14 @@ class WakeWordService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedSta
         } catch (unused: Exception) {
         }
         stopPipelineListening()
+        // Release the voice-chain managers so their ONNX sessions / AudioRecord
+        // handles / coroutine scopes don't outlive this Service instance.
+        vadManager?.release()
+        vadManager = null
+        wakeWordManager?.release()
+        wakeWordManager = null
+        speakerManager?.release()
+        speakerManager = null
         callAudioManager?.destroy()
         callAudioManager = null
         dismissOverlay()
@@ -988,6 +1065,7 @@ class WakeWordService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedSta
         }
         wakeWordJustDetected = true
         Log.d(TAG, "≡ƒöÑ WAKE WORD DETECTED")
+        playWakeConfirmationSound()
         acquireWakeLocks()
         // Main session is taking over. Drop any queued one-shots and tear down the
         // active one SYNCHRONOUSLY here ΓÇö using async cleanupNotifSession() would
@@ -1154,6 +1232,10 @@ class WakeWordService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedSta
             onByeDetected = {
                 onByeWordDetected()
             },
+            onPlaybackInterrupted = {
+                // Real server-side interruption signal — kill playback at once.
+                mainScope.launch { audioPlayer?.stopAndClear() }
+            },
             skipGreeting = false,
             callMessage = null,
             onToolStarted = { toolName ->
@@ -1203,8 +1285,11 @@ class WakeWordService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedSta
     private suspend fun onGeminiVadStateChanged(speaking: Boolean) {
         if (speaking) {
             isUserSpeakingState.value = true
-            // User interrupted ΓÇö stop Ultron's playback immediately, cancel mic-unmute timer.
-            audioPlayer?.stopAndClear()
+            // NOTE: no playback stop here. inputTranscription frames (the trigger of
+            // this event) are *stale* transcriptions of audio already sent — they can
+            // arrive while Ultron's reply is streaming and used to wipe the whole
+            // reply via stopAndClear (the silent-turn race: tail=0 despite chunks).
+            // Real interruptions now arrive via onPlaybackInterrupted callback.
             micUnmuteJob?.cancel()
             micUnmuteJob = null
             resetSilenceTimer()

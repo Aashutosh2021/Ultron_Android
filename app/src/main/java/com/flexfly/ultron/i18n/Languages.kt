@@ -47,7 +47,6 @@ val INDIAN_LANGUAGES: List<LanguageInfo> = listOf(
     LanguageInfo("Gujarati", "ગુજરાતી", "Gujarat"),
     LanguageInfo("Marathi", "मराठी", "Maharashtra"),
     LanguageInfo("Konkani", "कोंकणी", "Goa / Konkan"),
-    LanguageInfo("Kokani", "कोकणी", "Maharashtra (Konkan)"),
     LanguageInfo("Tamil", "தமிழ்", "Tamil Nadu"),
     LanguageInfo("Telugu", "తెలుగు", "Andhra Pradesh / Telangana"),
     LanguageInfo("Kannada", "ಕನ್ನಡ", "Karnataka"),

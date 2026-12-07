@@ -226,12 +226,11 @@ fun SettingsScreen(prefs: AppPreferences) {
                     HeroPurple,
                 )
                 
-                var isEnrolled by remember { mutableStateOf(service?.isVoiceEnrolled() ?: false) }
-                // Reactively update if enrollment finishes while on screen
+                // Derived from the live debug flow — no mutation during composition.
+                // `isEnrolled` tracks the real store state; it flips to true reactively
+                // the moment enrollment completes (status → Ready) without any UI timers.
                 val debugInfo by service?.getSpeakerDebugInfo()?.collectAsState(initial = null) ?: mutableStateOf(null)
-                if (debugInfo?.enrollmentProgress == 3) {
-                    isEnrolled = true
-                }
+                val isEnrolled = debugInfo?.isEnrolled == true
 
                 if (isEnrolled) {
                     Row(
@@ -239,9 +238,8 @@ fun SettingsScreen(prefs: AppPreferences) {
                             .fillMaxWidth()
                             .background(RemoveRed.copy(0.14f), RoundedCornerShape(14.dp))
                             .border(0.5.dp, RemoveRed.copy(0.3f), RoundedCornerShape(14.dp))
-                            .clickable { 
+                            .clickable {
                                 service?.clearVoiceEnrollment()
-                                isEnrolled = false
                             }
                             .padding(vertical = 14.dp),
                         horizontalArrangement = Arrangement.Center,

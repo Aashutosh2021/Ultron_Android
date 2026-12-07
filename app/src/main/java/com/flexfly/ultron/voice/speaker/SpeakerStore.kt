@@ -5,6 +5,7 @@ import android.util.Base64
 import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.FloatBuffer
+import kotlin.math.sqrt
 
 /**
  * Security & Storage Manager for Owner Speaker Profile.
@@ -50,6 +51,16 @@ class SpeakerStore(context: Context) {
             val floatBuffer: FloatBuffer = ByteBuffer.wrap(bytes).asFloatBuffer()
             val floatArray = FloatArray(floatBuffer.remaining())
             floatBuffer.get(floatArray)
+            // Garbage-profile guard: profiles enrolled while a broken/toy speaker model
+            // was active were persisted as zero (or degenerate) vectors — feeding them
+            // into cosine similarity rejects the real owner forever. Treat any profile
+            // with near-zero energy or a dimension mismatch as not enrolled.
+            var energy = 0.0f
+            for (v in floatArray) energy += v * v
+            if (floatArray.size != 192 || sqrt(energy) < 0.01f) {
+                Log.w(TAG, "⚠️ Stored speaker profile is degenerate (dim=${floatArray.size}, norm=${sqrt(energy)}) — ignoring as absent")
+                return null
+            }
             SpeakerEmbedding(floatArray)
         } catch (e: Exception) {
             Log.e(TAG, "Error reading speaker profile: ${e.message}", e)
@@ -58,7 +69,7 @@ class SpeakerStore(context: Context) {
     }
 
     fun hasOwnerProfile(): Boolean {
-        return prefs.contains(KEY_OWNER_EMBEDDING)
+        return getOwnerProfile() != null
     }
 
     fun getEnrolledTimestamp(): Long {

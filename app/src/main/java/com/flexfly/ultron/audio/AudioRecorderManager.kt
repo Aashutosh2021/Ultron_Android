@@ -64,12 +64,27 @@ class AudioRecorderManager {
             Log.d("AudioRecorder", "✅ NS enabled")
         }
         audioRecord?.startRecording()
+        // If another recorder owns the mic (race with the VAD pipeline) or init failed,
+        // recordingState stays STOPPED — bail out instead of spinning a dead read loop.
+        if (audioRecord?.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            Log.e("AudioRecorder", "❌ AudioRecord failed to start recording — releasing")
+            aec?.release(); aec = null
+            agc?.release(); agc = null
+            ns?.release(); ns = null
+            audioRecord?.release()
+            audioRecord = null
+            return
+        }
         isRecording = true
         Log.d("AudioRecorder", "🎤 Continuous recording started")
         recordingJob = scope.launch {
             val buffer = ByteArray(CHUNK_SIZE)
             while (isRecording && isActive) {
                 val bytesRead = audioRecord?.read(buffer, 0, buffer.size) ?: 0
+                if (bytesRead < 0) {
+                    Log.e("AudioRecorder", "❌ AudioRecord read error ($bytesRead) — stopping")
+                    break
+                }
                 if (bytesRead > 0 && !isMuted) {
                     applyDigitalGain(buffer, bytesRead, 2.5f)
                     val base64Audio = Base64.encodeToString(buffer.copyOf(bytesRead), Base64.NO_WRAP)

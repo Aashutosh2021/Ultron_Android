@@ -679,12 +679,25 @@ object ToolHandler {
                 }
             }
 
-            lower == "wifi_on" || lower == "wifi_toggle" -> {
+            lower == "wifi_on" -> {
+                if (!prefs.toolNetworkToggles) {
+                    "Network toggles settings mein off hai Boss!"
+                } else {
+                    if (NetworkToggleManager.isWifiEnabled(context)) {
+                        "WiFi pehle se on hai Boss!"
+                    } else {
+                        NetworkToggleManager.setWifi(context, enable = true)
+                        "WiFi on kar diya Boss!"
+                    }
+                }
+            }
+
+            lower == "wifi_toggle" -> {
                 if (!prefs.toolNetworkToggles) {
                     "Network toggles settings mein off hai Boss!"
                 } else {
                     NetworkToggleManager.toggleWifi(context)
-                    "WiFi on kar diya Boss!"
+                    "WiFi toggle kar diya Boss!"
                 }
             }
 
@@ -692,12 +705,16 @@ object ToolHandler {
                 if (!prefs.toolNetworkToggles) {
                     "Network toggles settings mein off hai Boss!"
                 } else {
-                    NetworkToggleManager.toggleWifi(context)
-                    "WiFi off kar diya Boss!"
+                    if (!NetworkToggleManager.isWifiEnabled(context)) {
+                        "WiFi pehle se off hai Boss!"
+                    } else {
+                        NetworkToggleManager.setWifi(context, enable = false)
+                        "WiFi off kar diya Boss!"
+                    }
                 }
             }
 
-            lower == "data_on" || lower == "mobile_data_on" -> {
+            lower == "data_on" || lower == "mobile_data_on" || lower == "net_on" || lower == "internet_on" || lower == "data_chalu" -> {
                 if (!prefs.toolNetworkToggles) {
                     "Network toggles settings mein off hai Boss!"
                 } else {
@@ -706,12 +723,38 @@ object ToolHandler {
                 }
             }
 
-            lower == "data_off" || lower == "mobile_data_off" || lower == "data_toggle" -> {
+            lower == "data_off" || lower == "mobile_data_off" || lower == "net_off" || lower == "internet_off" || lower == "data_band" || lower == "data_toggle" -> {
                 if (!prefs.toolNetworkToggles) {
                     "Network toggles settings mein off hai Boss!"
                 } else {
                     NetworkToggleManager.toggleMobileData(context)
                     "Mobile data off kar diya Boss!"
+                }
+            }
+
+            lower == "bluetooth_on" || lower == "bt_on" -> {
+                if (!prefs.toolNetworkToggles) {
+                    "Network toggles settings mein off hai Boss!"
+                } else {
+                    if (NetworkToggleManager.isBluetoothEnabled(context)) {
+                        "Bluetooth pehle se on hai Boss!"
+                    } else {
+                        NetworkToggleManager.setBluetooth(context, enable = true)
+                        "Bluetooth on kar diya Boss!"
+                    }
+                }
+            }
+
+            lower == "bluetooth_off" || lower == "bt_off" -> {
+                if (!prefs.toolNetworkToggles) {
+                    "Network toggles settings mein off hai Boss!"
+                } else {
+                    if (!NetworkToggleManager.isBluetoothEnabled(context)) {
+                        "Bluetooth pehle se off hai Boss!"
+                    } else {
+                        NetworkToggleManager.setBluetooth(context, enable = false)
+                        "Bluetooth off kar diya Boss!"
+                    }
                 }
             }
 
@@ -742,12 +785,25 @@ object ToolHandler {
                 }
             }
 
-            lower == "airplane_on" || lower == "flight_mode_on" || lower == "airplane_toggle" -> {
+            lower == "airplane_on" || lower == "flight_mode_on" -> {
+                if (!prefs.toolNetworkToggles) {
+                    "Network toggles settings mein off hai Boss!"
+                } else {
+                    if (NetworkToggleManager.isAirplaneModeOn(context)) {
+                        "Airplane mode pehle se on hai Boss!"
+                    } else {
+                        NetworkToggleManager.setAirplaneMode(context, enable = true)
+                        "Airplane mode on kar diya Boss!"
+                    }
+                }
+            }
+
+            lower == "airplane_toggle" -> {
                 if (!prefs.toolNetworkToggles) {
                     "Network toggles settings mein off hai Boss!"
                 } else {
                     NetworkToggleManager.toggleAirplaneMode(context)
-                    "Airplane mode on kar diya Boss!"
+                    "Airplane mode toggle kar diya Boss!"
                 }
             }
 
@@ -755,8 +811,12 @@ object ToolHandler {
                 if (!prefs.toolNetworkToggles) {
                     "Network toggles settings mein off hai Boss!"
                 } else {
-                    NetworkToggleManager.toggleAirplaneMode(context)
-                    "Airplane mode off kar diya Boss!"
+                    if (!NetworkToggleManager.isAirplaneModeOn(context)) {
+                        "Airplane mode pehle se off hai Boss!"
+                    } else {
+                        NetworkToggleManager.setAirplaneMode(context, enable = false)
+                        "Airplane mode off kar diya Boss!"
+                    }
                 }
             }
 

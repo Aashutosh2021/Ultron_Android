@@ -269,8 +269,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun autoStartServiceIfNeeded() {
-        Log.d("MainActivity", "Auto-starting VoiceService for debugging")
-        startWakeWord()
+        // Only resume the runtime if the user left it enabled — starting unconditionally
+        // on every app open resurrected the service right after the user had stopped it.
+        if (prefs.isServiceEnabled) {
+            Log.d("MainActivity", "Service was enabled — resuming voice runtime")
+            startWakeWord()
+        } else {
+            Log.d("MainActivity", "Service disabled — not auto-starting")
+        }
     }
 
     private fun handleStartStop() {

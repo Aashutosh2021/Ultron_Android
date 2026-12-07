@@ -51,6 +51,15 @@ class GeminiLiveSession(
     private val onStatusChanged: (String) -> Unit,
     private val onVadStateChanged: (Boolean) -> Unit,
     private val onByeDetected: (() -> Unit)? = null,
+    /**
+     * Fired ONLY on serverContent.interrupted — the server's explicit signal that
+     * the model's turn was cut short and playback must stop NOW. Never fire this
+     * from inputTranscription: those frames are async transcriptions of audio we
+     * already sent and can arrive *after* reply chunks start, which previously
+     * wiped Ultron's whole reply mid-playback (the "kabhi awaz aati kabhi nahi"
+     * race: tail=0 despite hundreds of KB of counted audio).
+     */
+    private val onPlaybackInterrupted: (() -> Unit)? = null,
     private val skipGreeting: Boolean = false,
     private val callMessage: String? = null,
     private val onToolStarted: ((String) -> Unit)? = null,
@@ -75,6 +84,11 @@ class GeminiLiveSession(
     private val currentAssistantResponse = StringBuilder()
     private val currentUserSpeech = StringBuilder()
     private val currentSessionTurns = ArrayList<Pair<String, String>>()
+
+    // Per-turn audio accounting — lets us detect "reply arrived as text only, no
+    // audio chunks" (the silent-but-in-history defect) and self-recover from it.
+    @Volatile private var turnAudioBytes: Long = 0L
+    @Volatile private var turnAudioChunks: Int = 0
 
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -265,8 +279,13 @@ class GeminiLiveSession(
             val serverContent = json.optJSONObject("serverContent") ?: return
 
             if (serverContent.optBoolean("interrupted", false)) {
+                // Server explicitly says the model's turn was interrupted — stop
+                // playback immediately, then treat the turn as over.
+                onPlaybackInterrupted?.invoke()
                 onVadStateChanged(false)
                 toolExecutedThisTurn = false
+                turnAudioBytes = 0L
+                turnAudioChunks = 0
                 currentAssistantResponse.clear()
                 currentUserSpeech.clear()
                 return
@@ -278,6 +297,25 @@ class GeminiLiveSession(
                     currentUserSpeech.append(partial)
                     onUserTranscriptReceived(partial)
                     onVadStateChanged(true)
+
+                    // OpenDroid-style fast path (merged from opendroid AgentLoop/
+                    // AliasResolver): deterministic single-action commands execute
+                    // directly from the user's transcript without waiting for the
+                    // model's reply roundtrip. Guards (size/connector/ambiguity)
+                    // live inside CommandFastPath; anything unmatched keeps the
+                    // normal model flow. toolExecutedThisTurn doubles as the
+                    // once-per-turn latch so streaming partials can't double-fire.
+                    if (!isGreetingTurn && !byeTriggered && !toolExecutedThisTurn) {
+                        val directTool = CommandFastPath.match(partial)
+                        if (directTool != null) {
+                            Log.d(TAG, "⚡ Fast path: '$partial' → $directTool (no model roundtrip)")
+                            toolExecutedThisTurn = true
+                            scope.launch(Dispatchers.Main) {
+                                executeTool(directTool)
+                            }
+                        }
+                    }
+
                     if (!isGreetingTurn && !byeTriggered) {
                         val spoken = currentUserSpeech.toString().lowercase(Locale.ROOT).trim()
                         val hitPhrase = BYE_PHRASES.any { spoken.contains(it) }
@@ -318,8 +356,20 @@ class GeminiLiveSession(
                     val inlineData = parts.getJSONObject(i).optJSONObject("inlineData")
                     if (inlineData != null) {
                         val data = inlineData.optString("data")
-                        if (data.isNotEmpty() && Base64.decode(data, 2).size >= 1000) {
-                            onAudioReceived(data)
+                        // FIX: was `size >= 1000`; Gemini Live varies its PCM chunk sizes per
+                        // turn (small voice frames can be ~500-960 bytes). Filtering >=1000
+                        // bytes silently dropped ENTIRE replies while transcripts still
+                        // arrived — the exact "history prints but no sound" bug. 64 bytes
+                        // still filters empty keep-alives.
+                        if (data.isNotEmpty()) {
+                            val decoded = Base64.decode(data, 2)
+                            if (decoded.size >= 64) {
+                                turnAudioBytes += decoded.size
+                                turnAudioChunks++
+                                onAudioReceived(data)
+                            } else {
+                                Log.d(TAG, "🔊 Dropped tiny keep-alive audio chunk (${decoded.size} bytes)")
+                            }
                         }
                     }
                 }
@@ -329,6 +379,17 @@ class GeminiLiveSession(
                 onVadStateChanged(false)
                 val userText = currentUserSpeech.toString().trim()
                 val assistantText = currentAssistantResponse.toString().trim()
+                Log.d(TAG, "🔊 Turn done: $turnAudioBytes audio bytes / $turnAudioChunks chunks | reply='${assistantText.take(50)}'")
+                // Self-recovery: a text-only reply (transcript saved, zero audio) is the
+                // silent-turn defect — ask the model to say it again instead of leaving
+                // Boss staring at a silent session.
+                if (!isGreetingTurn && !skipGreeting && callMessage == null &&
+                    assistantText.isNotEmpty() && turnAudioChunks == 0) {
+                    Log.w(TAG, "⚠️ Text-only turn detected ($turnAudioBytes bytes) — asking model to repeat aloud")
+                    injectMessage("[SYSTEM] Tumhara pichla jawaab Boss ko awaz me nahi sunai diya (sirf text gaya). Apna wahi jawaab dobara bolo — chhota, natural, ek hi baar.")
+                }
+                turnAudioBytes = 0L
+                turnAudioChunks = 0
                 if (isGreetingTurn) {
                     isGreetingTurn = false
                 } else if (!skipGreeting && userText.isNotEmpty() && assistantText.isNotEmpty()) {

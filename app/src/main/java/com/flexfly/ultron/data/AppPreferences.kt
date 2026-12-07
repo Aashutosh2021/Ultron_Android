@@ -157,10 +157,9 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean("tool_whatsapp", true)
         set(value) { prefs.edit().putBoolean("tool_whatsapp", value).apply() }
 
-    // RECOVERY NOTE: original setter writes the literal `true`, not `value` (a bug faithfully preserved).
     var toolSMS: Boolean
         get() = prefs.getBoolean("tool_sms", true)
-        set(value) { prefs.edit().putBoolean("tool_sms", true).apply() }
+        set(value) { prefs.edit().putBoolean("tool_sms", value).apply() }
 
     var toolMaps: Boolean
         get() = prefs.getBoolean("tool_maps", true)
@@ -194,10 +193,9 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean("tool_phone_calls", true)
         set(value) { prefs.edit().putBoolean("tool_phone_calls", value).apply() }
 
-    // RECOVERY NOTE: original setter writes the literal `true`, not `value` (a bug faithfully preserved).
     var toolSystemInfo: Boolean
         get() = prefs.getBoolean("tool_system_info", true)
-        set(value) { prefs.edit().putBoolean("tool_system_info", true).apply() }
+        set(value) { prefs.edit().putBoolean("tool_system_info", value).apply() }
 
     var toolWeather: Boolean
         get() = prefs.getBoolean("tool_weather", true)
